@@ -92,7 +92,7 @@
 
   /* conversation state */
   var S = {
-    mode: 'idle',          // idle | booking | afterhours | review | quiz | eventquiz | prepquiz | spaquiz | loyaltyquiz | weekendquiz | businessquiz
+    mode: 'idle',          // idle | booking | afterhours | review | quiz | eventquiz | prepquiz | spaquiz | loyaltyquiz | weekendquiz | businessquiz | petquiz
     step: 0,
     booking: {},
     ah: {},
@@ -103,6 +103,7 @@
     loyaltyquiz: {},
     weekendquiz: {},
     businessquiz: {},
+    petquiz: {},
     lastTopic: null
   };
 
@@ -368,7 +369,8 @@
       { label: '&#127869; 60-sec spa & dining quiz', value: 'spa quiz' },
       { label: '&#127941; 60-sec loyalty perks quiz', value: 'loyalty quiz' },
       { label: '&#127958; 60-sec weekend getaway quiz', value: 'weekend quiz' },
-      { label: '&#128188; 60-sec business-stay quiz', value: 'business quiz' }
+      { label: '&#128188; 60-sec business-stay quiz', value: 'business quiz' },
+      { label: '&#128062; 60-sec pet-friendly stay quiz', value: 'pet quiz' }
     ];
   }
 
@@ -1064,6 +1066,85 @@
     ]);
   }
 
+  /* ---------- 60-second pet-friendly stay quiz (fleet eighth-quiz port, 2026-12-03) ----------
+     The room-match quiz covers room choice, the event quiz covers group stays, the
+     stay-prep quiz covers the stay itself, the spa & dining quiz covers spa &
+     dining, the loyalty quiz covers loyalty, the weekend quiz covers weekend
+     getaways, and the business quiz covers business stays; this covers the
+     pet-friendly stay — pet type + what matters most for the pet's stay — so
+     Maren can prep a pet-friendly stay plan around the guest's pet and needs.
+     Grounded in the hotel's own page: Patio Rooms are the pet-friendly rooms
+     ("bring your four-legged plus-one"), pet-friendly rooms are listed in the
+     amenities line, and the policies page states pets welcome in Patio Rooms.
+     HONESTY (hard rule): Maren NEVER invents rates, room prices, availability,
+     rooms held, pet fees, or guarantees — the quiz promises a personalized
+     pet-friendly stay plan built around the visitor's pet + needs, with the
+     front desk confirming the actual room setup on the call, ONLY. */
+  var PET_TYPES = ['Dog', 'Cat', 'Dog and cat', 'Another pet'];
+  var PET_NEEDS = ['Ground-floor room', 'Private patio access', 'Quiet room', 'Extra space for my pet'];
+
+  function startPetQuiz() {
+    S.mode = 'petquiz'; S.step = 0; S.petquiz = {};
+    return say('<b>&#128062; The 60-second pet-friendly stay quiz!</b><br><br>' +
+      'Bringing your four-legged plus-one? Tell me about your pet and what matters most for their stay and I&rsquo;ll build your <b>pet-friendly stay profile</b> &mdash; then Maren will build a personalized pet-friendly stay plan around your pet and needs, and the front desk will confirm the actual room setup on the call. No spam, no guesswork.<br><br>' +
+      '<b>First: who&rsquo;s traveling with you?</b>',
+      PET_TYPES.map(function (o) { return { label: o }; }));
+  }
+
+  function petQuizStep(text) {
+    var t = text.trim();
+    if (S.step === 0) {
+      S.petquiz.pet = canonChoice(t, PET_TYPES); S.step = 1;
+      return say('Got it &mdash; <b>' + escapeHtml(S.petquiz.pet) + '</b>. &#128062;<br><br><b>What matters most for your pet&rsquo;s stay?</b>',
+        PET_NEEDS.map(function (p) { return { label: p }; }));
+    }
+    if (S.step === 1) {
+      S.petquiz.needs = canonChoice(t, PET_NEEDS); S.step = 2;
+      return say('<b>' + escapeHtml(S.petquiz.needs) + '</b> &mdash; noted. &#128062;<br><br><b>What&rsquo;s your name</b> for the pet-friendly stay profile?');
+    }
+    if (S.step === 2) {
+      if (t.length < 2 || t.length > 40) {
+        return say('And your <b>name</b> for the pet-friendly stay profile?');
+      }
+      S.petquiz.name = t; S.step = 3;
+      return say('Thanks, ' + escapeHtml(cap(t.split(' ')[0])) + '! And the best <b>number</b> to send your pet-friendly stay plan to?');
+    }
+    if (S.step === 3) {
+      var digits = t.replace(/\D/g, '');
+      if (digits.length < 7) {
+        return say('Hmm, that doesn\'t look like a complete number &mdash; mind double-checking it? <i>(digits only is fine)</i>');
+      }
+      S.petquiz.phone = t; S.step = 4;
+      return finishPetQuiz();
+    }
+  }
+
+  function finishPetQuiz() {
+    var q = S.petquiz;
+    saveLead({
+      name: q.name,
+      phone: q.phone,
+      topic: 'Pet-friendly quiz — qualified lead',
+      details: 'Pet ' + q.pet + ' · Needs ' + q.needs,
+      source: 'pet quiz'
+    });
+    S.mode = 'idle'; S.step = 0; S.petquiz = {};
+    return sayMany([
+      { html: '<b>&#9989; Quiz complete!</b> &#128062;<br><br>Here&rsquo;s your pet-friendly stay profile:' },
+      {
+        dash: [
+          ['Pet', q.pet],
+          ['Needs', q.needs]
+        ]
+      },
+      {
+        html: '<b>Maren</b> will build a personalized pet-friendly stay plan around your pet and needs, and the front desk will confirm the actual room setup on the call &mdash; straight to your phone. ' +
+          'That&rsquo;s the whole point &mdash; <b>every inquiry becomes a booked stay</b>, not a guest lost to the hotel down the street. Anything else I can help with?',
+        chips: defaultChips()
+      }
+    ]);
+  }
+
   /* ---------- main router ---------- */
   function route(text) {
     var t = text.toLowerCase().trim();
@@ -1077,11 +1158,32 @@
     if (S.mode === 'loyaltyquiz') return loyaltyQuizStep(text);
     if (S.mode === 'weekendquiz') return weekendQuizStep(text);
     if (S.mode === 'businessquiz') return businessQuizStep(text);
+    if (S.mode === 'petquiz') return petQuizStep(text);
     if (S.mode === 'review' && S.step === 1) return reviewStep(text);
 
     if (has(t, 'book', 'reserv', 'schedul', 'room for', 'availab', 'stay tonight')) return startBooking();
     if (has(t, 'after hour', 'after-hour', 'closed', 'late night', 'midnight', '11:42')) return startAfterHours();
     if (has(t, 'review', 'rate', 'stars', 'feedback')) return startReview();
+    /* 60-sec pet-friendly stay quiz FIRST, before business/weekend/loyalty/spa/prep/event/room:
+       'pet quiz' contains 'quiz', so the room-quiz word-start 'quiz' match
+       below would hijack it if checked first (the 2026-10-20 'buy' bug class).
+       ROUTER AUDIT (2026-12-03, verified by reading route() + grep): no earlier
+       branch matches 'pet quiz', 'pet-friendly quiz' or 'pet friendly quiz'.
+       Booking keywords are 'book','reserv','schedul','room for','availab',
+       'stay tonight' — none appear in any of the three phrases (has() is
+       word-start, so 'book' cannot match anything here). After-hours keywords
+       ('after hour','after-hour','closed','late night','midnight','11:42') and
+       review keywords ('review','rate','stars','feedback') — none match any
+       phrase. The amenities branch DOES contain 'pet' (plus 'dog'/'cat'), but it
+       sits AFTER all quiz triggers, so it cannot hijack the quiz — bare 'pet' /
+       'dog' / 'cat' still reach the amenities answer, never the quiz, since they
+       do not contain the full 'pet quiz' / 'pet-friendly quiz' / 'pet friendly
+       quiz' phrase. The rooms branch ('patio room') is an info answer, not a
+       trigger conflict — 'pet quiz' contains no rooms keyword. Bare 'quiz' still
+       starts the room quiz, and all 7 prior quizzes still start theirs. NOTE:
+       the Patio Room card on the page is the pet-friendly room — that is page
+       content, not a router trigger, so it is not a conflict. */
+    if (has(t, 'pet quiz', 'pet-friendly quiz', 'pet friendly quiz')) return startPetQuiz();
     /* 60-sec business-stay quiz FIRST, before weekend/loyalty/spa/prep/event/room:
        'business quiz' contains 'quiz', so the room-quiz word-start 'quiz' match
        below would hijack it if checked first (the 2026-10-20 'buy' bug class).
