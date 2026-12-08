@@ -92,7 +92,7 @@
 
   /* conversation state */
   var S = {
-    mode: 'idle',          // idle | booking | afterhours | review | quiz | eventquiz | prepquiz | spaquiz | loyaltyquiz | weekendquiz | businessquiz | petquiz
+    mode: 'idle',          // idle | booking | afterhours | review | quiz | eventquiz | prepquiz | spaquiz | loyaltyquiz | weekendquiz | businessquiz | petquiz | honeymoonquiz
     step: 0,
     booking: {},
     ah: {},
@@ -104,6 +104,7 @@
     weekendquiz: {},
     businessquiz: {},
     petquiz: {},
+    honeymoonquiz: {},
     lastTopic: null
   };
 
@@ -370,7 +371,8 @@
       { label: '&#127941; 60-sec loyalty perks quiz', value: 'loyalty quiz' },
       { label: '&#127958; 60-sec weekend getaway quiz', value: 'weekend quiz' },
       { label: '&#128188; 60-sec business-stay quiz', value: 'business quiz' },
-      { label: '&#128062; 60-sec pet-friendly stay quiz', value: 'pet quiz' }
+      { label: '&#128062; 60-sec pet-friendly stay quiz', value: 'pet quiz' },
+      { label: '&#128141; 60-sec honeymoon quiz', value: 'honeymoon quiz' }
     ];
   }
 
@@ -1145,6 +1147,84 @@
     ]);
   }
 
+  /* ---------- 60-second honeymoon quiz (fleet ninth-quiz port, 2026-12-08) ----------
+     The room-match quiz covers room choice, the event quiz covers group stays, the
+     stay-prep quiz covers the stay itself, the spa & dining quiz covers spa &
+     dining, the loyalty quiz covers loyalty, the weekend quiz covers weekend
+     getaways, the business quiz covers business stays, and the pet quiz covers
+     pet-friendly stays; this covers the romantic celebration stay — what is being
+     celebrated + the vibe they want — so Maren can prep a honeymoon plan around
+     the guest's celebration and vibe. Grounded in the hotel's own page: the
+     Riverwalk Suite and riverwalk setting, spa & dining, and private dining.
+     HONESTY (hard rule): Maren NEVER invents rates, room prices, availability,
+     rooms held, packages, upgrades, or guarantees — the quiz promises a
+     personalized honeymoon plan built around the visitor's celebration + vibe,
+     with the front desk confirming the actual room setup on the call, ONLY. */
+  var HONEYMOON_CELEBRATIONS = ['Honeymoon', 'Anniversary', 'Babymoon', 'Just the two of us'];
+  var HONEYMOON_VIBES = ['Romantic riverwalk evenings', 'Spa & slow mornings', 'Private dining', 'Explore the city together'];
+
+  function startHoneymoonQuiz() {
+    S.mode = 'honeymoonquiz'; S.step = 0; S.honeymoonquiz = {};
+    return say('<b>&#128141; The 60-second honeymoon quiz!</b><br><br>' +
+      'Celebrating something special? Tell me what you&rsquo;re celebrating and the kind of trip you want and I&rsquo;ll build your <b>honeymoon profile</b> &mdash; then Maren will build a personalized honeymoon plan around your celebration and vibe, and the front desk will confirm the actual room setup on the call. No spam, no guesswork.<br><br>' +
+      '<b>First: what are you celebrating?</b>',
+      HONEYMOON_CELEBRATIONS.map(function (o) { return { label: o }; }));
+  }
+
+  function honeymoonQuizStep(text) {
+    var t = text.trim();
+    if (S.step === 0) {
+      S.honeymoonquiz.celebration = canonChoice(t, HONEYMOON_CELEBRATIONS); S.step = 1;
+      return say('Got it &mdash; <b>' + escapeHtml(S.honeymoonquiz.celebration) + '</b>. &#128141;<br><br><b>What kind of trip are you dreaming of?</b>',
+        HONEYMOON_VIBES.map(function (p) { return { label: p }; }));
+    }
+    if (S.step === 1) {
+      S.honeymoonquiz.vibe = canonChoice(t, HONEYMOON_VIBES); S.step = 2;
+      return say('<b>' + escapeHtml(S.honeymoonquiz.vibe) + '</b> &mdash; noted. &#128141;<br><br><b>What&rsquo;s your name</b> for the honeymoon profile?');
+    }
+    if (S.step === 2) {
+      if (t.length < 2 || t.length > 40) {
+        return say('And your <b>name</b> for the honeymoon profile?');
+      }
+      S.honeymoonquiz.name = t; S.step = 3;
+      return say('Thanks, ' + escapeHtml(cap(t.split(' ')[0])) + '! And the best <b>number</b> to send your honeymoon plan to?');
+    }
+    if (S.step === 3) {
+      var digits = t.replace(/\D/g, '');
+      if (digits.length < 7) {
+        return say('Hmm, that doesn't look like a complete number &mdash; mind double-checking it? <i>(digits only is fine)</i>');
+      }
+      S.honeymoonquiz.phone = t; S.step = 4;
+      return finishHoneymoonQuiz();
+    }
+  }
+
+  function finishHoneymoonQuiz() {
+    var q = S.honeymoonquiz;
+    saveLead({
+      name: q.name,
+      phone: q.phone,
+      topic: 'Honeymoon quiz — qualified lead',
+      details: 'Celebration ' + q.celebration + ' · Vibe ' + q.vibe,
+      source: 'honeymoon quiz'
+    });
+    S.mode = 'idle'; S.step = 0; S.honeymoonquiz = {};
+    return sayMany([
+      { html: '<b>&#9989; Quiz complete!</b> &#128141;<br><br>Here&rsquo;s your honeymoon profile:' },
+      {
+        dash: [
+          ['Celebration', q.celebration],
+          ['Vibe', q.vibe]
+        ]
+      },
+      {
+        html: '<b>Maren</b> will build a personalized honeymoon plan around your celebration and vibe, and the front desk will confirm the actual room setup on the call &mdash; straight to your phone. ' +
+          'That&rsquo;s the whole point &mdash; <b>every inquiry becomes a booked stay</b>, not a guest lost to the hotel down the street. Anything else I can help with?',
+        chips: defaultChips()
+      }
+    ]);
+  }
+
   /* ---------- main router ---------- */
   function route(text) {
     var t = text.toLowerCase().trim();
@@ -1159,11 +1239,33 @@
     if (S.mode === 'weekendquiz') return weekendQuizStep(text);
     if (S.mode === 'businessquiz') return businessQuizStep(text);
     if (S.mode === 'petquiz') return petQuizStep(text);
+    if (S.mode === 'honeymoonquiz') return honeymoonQuizStep(text);
     if (S.mode === 'review' && S.step === 1) return reviewStep(text);
 
     if (has(t, 'book', 'reserv', 'schedul', 'room for', 'availab', 'stay tonight')) return startBooking();
     if (has(t, 'after hour', 'after-hour', 'closed', 'late night', 'midnight', '11:42')) return startAfterHours();
     if (has(t, 'review', 'rate', 'stars', 'feedback')) return startReview();
+    /* 60-sec honeymoon quiz FIRST, before pet/business/weekend/loyalty/spa/prep/event/room:
+       'honeymoon quiz' contains 'quiz', so the room-quiz word-start 'quiz' match
+       below would hijack it if checked first (the 2026-10-20 'buy' bug class).
+       Alias 'anniversary quiz' rides the same trigger (Q1 has an Anniversary chip).
+       ROUTER AUDIT (2026-12-08, verified by reading route() + grep): no earlier
+       branch matches 'honeymoon quiz' or 'anniversary quiz'. Booking keywords are
+       'book','reserv','schedul','room for','availab','stay tonight' — none appear
+       in either phrase. After-hours keywords ('after hour','after-hour','closed',
+       'late night','midnight','11:42') and review keywords ('review','rate',
+       'stars','feedback') — none match either phrase ('anniversary' contains no
+       'rate'; 'honeymoon' contains no 'hour'). 'honeymoon'/'anniversary' appear
+       NOWHERE in widget.js (grep 2026-12-08); the only nearby word is the room
+       quiz's Q1 chip 'Romantic escape' — a quiz ANSWER consumed via mode dispatch,
+       not a router trigger. Bare 'honeymoon'/'anniversary' reach the graceful fallback: no info
+       branch matches them — rooms ('room','rate','price','cost','how much','suite',
+       'king','queen','deluxe','family suite','patio room','loft'), amenities
+       ('amenit','pool','gym','fitness','breakfast','parking','wifi','pet','dog',
+       'cat','swim'), policies, hours ('hour','open','close','when do you','front
+       desk') — none match bare 'honeymoon' or bare 'anniversary'. Bare 'quiz'
+       still starts the room quiz, and all 8 prior quizzes still start theirs. */
+    if (has(t, 'honeymoon quiz', 'anniversary quiz')) return startHoneymoonQuiz();
     /* 60-sec pet-friendly stay quiz FIRST, before business/weekend/loyalty/spa/prep/event/room:
        'pet quiz' contains 'quiz', so the room-quiz word-start 'quiz' match
        below would hijack it if checked first (the 2026-10-20 'buy' bug class).
