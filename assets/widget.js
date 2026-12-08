@@ -1192,7 +1192,7 @@
     if (S.step === 3) {
       var digits = t.replace(/\D/g, '');
       if (digits.length < 7) {
-        return say('Hmm, that doesn't look like a complete number &mdash; mind double-checking it? <i>(digits only is fine)</i>');
+        return say('Hmm, that doesn\'t look like a complete number &mdash; mind double-checking it? <i>(digits only is fine)</i>');
       }
       S.honeymoonquiz.phone = t; S.step = 4;
       return finishHoneymoonQuiz();
