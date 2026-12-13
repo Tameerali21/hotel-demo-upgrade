@@ -92,7 +92,7 @@
 
   /* conversation state */
   var S = {
-    mode: 'idle',          // idle | booking | afterhours | review | quiz | eventquiz | prepquiz | spaquiz | loyaltyquiz | weekendquiz | businessquiz | petquiz | honeymoonquiz
+    mode: 'idle',          // idle | booking | afterhours | review | quiz | eventquiz | prepquiz | spaquiz | loyaltyquiz | weekendquiz | businessquiz | petquiz | honeymoonquiz | staycationquiz
     step: 0,
     booking: {},
     ah: {},
@@ -105,6 +105,7 @@
     businessquiz: {},
     petquiz: {},
     honeymoonquiz: {},
+    staycationquiz: {},
     lastTopic: null
   };
 
@@ -372,7 +373,8 @@
       { label: '&#127958; 60-sec weekend getaway quiz', value: 'weekend quiz' },
       { label: '&#128188; 60-sec business-stay quiz', value: 'business quiz' },
       { label: '&#128062; 60-sec pet-friendly stay quiz', value: 'pet quiz' },
-      { label: '&#128141; 60-sec honeymoon quiz', value: 'honeymoon quiz' }
+      { label: '&#128141; 60-sec honeymoon quiz', value: 'honeymoon quiz' },
+      { label: '&#127796; 60-sec staycation quiz', value: 'staycation quiz' }
     ];
   }
 
@@ -1225,6 +1227,86 @@
     ]);
   }
 
+  /* ---------- 60-second staycation quiz (fleet tenth-quiz port, 2026-12-13) ----------
+     The room-match quiz covers room choice, the event quiz covers group stays, the
+     stay-prep quiz covers the stay itself, the spa & dining quiz covers spa &
+     dining, the loyalty quiz covers loyalty, the weekend quiz covers weekend
+     getaways, the business quiz covers business stays, the pet quiz covers
+     pet-friendly stays, and the honeymoon quiz covers romantic celebration
+     stays; this covers the local staycation — what the break is for + how long
+     they are thinking — so Maren can prep a staycation plan around the guest's
+     reason and length. Grounded in the hotel's own page: rooftop pool, hot
+     breakfast, and the riverwalk setting.
+     HONESTY (hard rule): Maren NEVER invents prices, rates, availability, room
+     numbers, discounts, slots held, reviews, testimonials, or results — the quiz
+     promises a personalized staycation plan built around the visitor's reason +
+     length, with the front desk confirming the details and exact quote on the
+     call, ONLY. The profile card shows only the visitor's own answers. */
+  var STAYCATION_REASONS = ['Recharge & reset', 'Celebrate something', 'Explore my own city', 'Family time nearby'];
+  var STAYCATION_LENGTHS = ['One night', 'A weekend', 'A few nights', 'A full week'];
+
+  function startStaycationQuiz() {
+    S.mode = 'staycationquiz'; S.step = 0; S.staycationquiz = {};
+    return say('<b>&#127796; The 60-second staycation quiz!</b><br><br>' +
+      'No flights, no long drive &mdash; just a proper break close to home. Tell me what the staycation is for and how long you&rsquo;re thinking and I&rsquo;ll build your <b>staycation profile</b> &mdash; then Maren will build a personalized staycation plan around your reason and length, and the front desk will confirm the details and exact quote on the call. No spam, no guesswork.<br><br>' +
+      '<b>First: what&rsquo;s the staycation for?</b>',
+      STAYCATION_REASONS.map(function (o) { return { label: o }; }));
+  }
+
+  function staycationQuizStep(text) {
+    var t = text.trim();
+    if (S.step === 0) {
+      S.staycationquiz.reason = canonChoice(t, STAYCATION_REASONS); S.step = 1;
+      return say('Got it &mdash; <b>' + escapeHtml(S.staycationquiz.reason) + '</b>. &#127796;<br><br><b>How long are you thinking?</b>',
+        STAYCATION_LENGTHS.map(function (p) { return { label: p }; }));
+    }
+    if (S.step === 1) {
+      S.staycationquiz.length = canonChoice(t, STAYCATION_LENGTHS); S.step = 2;
+      return say('<b>' + escapeHtml(S.staycationquiz.length) + '</b> &mdash; noted. &#127796;<br><br><b>What&rsquo;s your name</b> for the staycation profile?');
+    }
+    if (S.step === 2) {
+      if (t.length < 2 || t.length > 40) {
+        return say('And your <b>name</b> for the staycation profile?');
+      }
+      S.staycationquiz.name = t; S.step = 3;
+      return say('Thanks, ' + escapeHtml(cap(t.split(' ')[0])) + '! And the best <b>number</b> to send your staycation plan to?');
+    }
+    if (S.step === 3) {
+      var digits = t.replace(/\D/g, '');
+      if (digits.length < 7) {
+        return say('Hmm, that doesn\'t look like a complete number &mdash; mind double-checking it? <i>(digits only is fine)</i>');
+      }
+      S.staycationquiz.phone = t; S.step = 4;
+      return finishStaycationQuiz();
+    }
+  }
+
+  function finishStaycationQuiz() {
+    var q = S.staycationquiz;
+    saveLead({
+      name: q.name,
+      phone: q.phone,
+      topic: 'Staycation quiz — qualified lead',
+      details: 'Reason ' + q.reason + ' · Length ' + q.length,
+      source: 'staycation quiz'
+    });
+    S.mode = 'idle'; S.step = 0; S.staycationquiz = {};
+    return sayMany([
+      { html: '<b>&#9989; Quiz complete!</b> &#127796;<br><br>Here&rsquo;s your staycation profile:' },
+      {
+        dash: [
+          ['Reason', q.reason],
+          ['Length', q.length]
+        ]
+      },
+      {
+        html: '<b>Maren</b> will build a personalized staycation plan around your reason and length, and the front desk will confirm the details and exact quote on the call &mdash; straight to your phone. ' +
+          'That&rsquo;s the whole point &mdash; <b>every inquiry becomes a booked stay</b>, not a guest lost to the hotel down the street. Anything else I can help with?',
+        chips: defaultChips()
+      }
+    ]);
+  }
+
   /* ---------- main router ---------- */
   function route(text) {
     var t = text.toLowerCase().trim();
@@ -1240,11 +1322,40 @@
     if (S.mode === 'businessquiz') return businessQuizStep(text);
     if (S.mode === 'petquiz') return petQuizStep(text);
     if (S.mode === 'honeymoonquiz') return honeymoonQuizStep(text);
+    if (S.mode === 'staycationquiz') return staycationQuizStep(text);
     if (S.mode === 'review' && S.step === 1) return reviewStep(text);
 
     if (has(t, 'book', 'reserv', 'schedul', 'room for', 'availab', 'stay tonight')) return startBooking();
     if (has(t, 'after hour', 'after-hour', 'closed', 'late night', 'midnight', '11:42')) return startAfterHours();
     if (has(t, 'review', 'rate', 'stars', 'feedback')) return startReview();
+    /* 60-sec staycation quiz FIRST, before honeymoon/pet/business/weekend/loyalty/spa/prep/event/room:
+       'staycation quiz' contains 'quiz', so the room-quiz word-start 'quiz' match
+       below would hijack it if checked first (the 2026-10-20 'buy' bug class).
+       ROUTER AUDIT (2026-12-13, verified by reading route() + grep): candidates
+       were 'staycation quiz', 'family quiz', 'breakfast quiz', 'pool quiz' and
+       'long-stay quiz' — 'staycation' is cleanest: the word appears NOWHERE in
+       widget.js or index.html before this port (grep-verified, zero hits), so it
+       is no existing quiz's Q1 chip and no booking reason; 'family' blurs into
+       the room quiz's 'Family getaway'/'Family suite' chips, the event quiz's
+       'Family reunion', the prep quiz's 'Family-friendly' and the weekend quiz's
+       'Whole family'; 'breakfast' and 'pool' are amenities-branch keywords and
+       'pool' also blurs into the spa quiz's 'Pool & sauna' and the weekend quiz's
+       'Pool & spa days' chips; 'long-stay' is likewise zero-hit but lower-intent
+       and overlaps the business quiz's 'Extended work stay' chip. No earlier
+       router branch matches 'staycation quiz': booking keywords are 'book',
+       'reserv', 'schedul', 'room for', 'availab', 'stay tonight' — 'staycation'
+       is not the phrase 'stay tonight'; after-hours keywords ('after hour',
+       'after-hour', 'closed', 'late night', 'midnight', '11:42') and review
+       keywords ('review', 'rate', 'stars', 'feedback') — none match. Bare
+       'staycation' reaches the graceful fallback: no info branch matches it —
+       rooms ('room','rate','price','cost','how much','suite','king','queen',
+       'deluxe','family suite','patio room','loft'), amenities ('amenit','pool',
+       'gym','fitness','breakfast','parking','wifi','pet','dog','cat','swim' —
+       the 'cat' inside 'staycation' is preceded by 'y', so the word-start has()
+       cannot match it), policies, hours ('hour','open','close','when do you',
+       'front desk') — none match bare 'staycation'. Bare 'quiz' still starts the
+       room quiz, and all 9 prior quizzes still start theirs. */
+    if (has(t, 'staycation quiz')) return startStaycationQuiz();
     /* 60-sec honeymoon quiz FIRST, before pet/business/weekend/loyalty/spa/prep/event/room:
        'honeymoon quiz' contains 'quiz', so the room-quiz word-start 'quiz' match
        below would hijack it if checked first (the 2026-10-20 'buy' bug class).
