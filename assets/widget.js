@@ -92,7 +92,7 @@
 
   /* conversation state */
   var S = {
-    mode: 'idle',          // idle | booking | afterhours | review | quiz | eventquiz | prepquiz | spaquiz | loyaltyquiz | weekendquiz | businessquiz | petquiz | honeymoonquiz | staycationquiz | workcationquiz
+    mode: 'idle',          // idle | booking | afterhours | review | quiz | eventquiz | prepquiz | spaquiz | loyaltyquiz | weekendquiz | businessquiz | petquiz | honeymoonquiz | staycationquiz | workcationquiz | sleepquiz
     step: 0,
     booking: {},
     ah: {},
@@ -107,6 +107,7 @@
     honeymoonquiz: {},
     staycationquiz: {},
     workcationquiz: {},
+    sleepquiz: {},
     lastTopic: null
   };
 
@@ -376,7 +377,8 @@
       { label: '&#128062; 60-sec pet-friendly stay quiz', value: 'pet quiz' },
       { label: '&#128141; 60-sec honeymoon quiz', value: 'honeymoon quiz' },
       { label: '&#127796; 60-sec staycation quiz', value: 'staycation quiz' },
-      { label: '&#128187; 60-sec workcation quiz', value: 'workcation quiz' }
+      { label: '&#128187; 60-sec workcation quiz', value: 'workcation quiz' },
+      { label: '&#127769; 60-sec sleep quiz', value: 'sleep quiz' }
     ];
   }
 
@@ -1390,6 +1392,86 @@
     ]);
   }
 
+  /* ---------- 60-second sleep quiz (fleet twelfth-quiz port, 2026-12-23) ----------
+     The room-match quiz covers room choice, the event quiz covers group stays, the
+     stay-prep quiz covers the stay itself, the spa & dining quiz covers spa &
+     dining, the loyalty quiz covers loyalty, the weekend quiz covers weekend
+     getaways, the business quiz covers business stays, the pet quiz covers
+     pet-friendly stays, the honeymoon quiz covers romantic celebration stays, the
+     staycation quiz covers local breaks, and the workcation quiz covers working
+     stays; this covers sleep — how they sleep + what helps them rest — so Maren
+     can prep a sleep plan around the guest's style and priority.
+     HONESTY (hard rule): Maren NEVER invents prices, rates, availability, room
+     numbers, floors, pillow types, blackout or temperature features, discounts,
+     slots held, reviews, testimonials, or results — the quiz promises a
+     personalized sleep plan built around the visitor's style + priority, with
+     the front desk confirming the details and exact quote on the call, ONLY.
+     The profile card shows only the visitor's own answers. */
+  var SLEEP_STYLES = ['Early riser', 'Night owl', 'Light sleeper', 'Deep sleeper'];
+  var SLEEP_PRIORITIES = ['Quietest room possible', 'Dark room for sleeping in', 'Cool room temperature', 'Slow morning, no rush'];
+
+  function startSleepQuiz() {
+    S.mode = 'sleepquiz'; S.step = 0; S.sleepquiz = {};
+    return say('<b>&#127769; The 60-second sleep quiz!</b><br><br>' +
+      'A great stay starts with a great night&rsquo;s sleep. Tell me how you sleep and what helps you rest and I&rsquo;ll build your <b>sleep profile</b> &mdash; then Maren will build a personalized sleep plan around your style and priority, and the front desk will confirm the details and exact quote on the call. No spam, no guesswork.<br><br>' +
+      '<b>First: how do you sleep?</b>',
+      SLEEP_STYLES.map(function (o) { return { label: o }; }));
+  }
+
+  function sleepQuizStep(text) {
+    var t = text.trim();
+    if (S.step === 0) {
+      S.sleepquiz.style = canonChoice(t, SLEEP_STYLES); S.step = 1;
+      return say('Got it &mdash; <b>' + escapeHtml(S.sleepquiz.style) + '</b>. &#127769;<br><br><b>What helps you rest best?</b>',
+        SLEEP_PRIORITIES.map(function (p) { return { label: p }; }));
+    }
+    if (S.step === 1) {
+      S.sleepquiz.priority = canonChoice(t, SLEEP_PRIORITIES); S.step = 2;
+      return say('<b>' + escapeHtml(S.sleepquiz.priority) + '</b> &mdash; noted. &#127769;<br><br><b>What&rsquo;s your name</b> for the sleep profile?');
+    }
+    if (S.step === 2) {
+      if (t.length < 2 || t.length > 40) {
+        return say('And your <b>name</b> for the sleep profile?');
+      }
+      S.sleepquiz.name = t; S.step = 3;
+      return say('Thanks, ' + escapeHtml(cap(t.split(' ')[0])) + '! And the best <b>number</b> to send your sleep plan to?');
+    }
+    if (S.step === 3) {
+      var digits = t.replace(/\D/g, '');
+      if (digits.length < 7) {
+        return say('Hmm, that doesn\'t look like a complete number &mdash; mind double-checking it? <i>(digits only is fine)</i>');
+      }
+      S.sleepquiz.phone = t; S.step = 4;
+      return finishSleepQuiz();
+    }
+  }
+
+  function finishSleepQuiz() {
+    var q = S.sleepquiz;
+    saveLead({
+      name: q.name,
+      phone: q.phone,
+      topic: 'Sleep quiz \u2014 qualified lead',
+      details: 'Style ' + q.style + ' \u00b7 Priority ' + q.priority,
+      source: 'sleep quiz'
+    });
+    S.mode = 'idle'; S.step = 0; S.sleepquiz = {};
+    return sayMany([
+      { html: '<b>&#9989; Quiz complete!</b> &#127769;<br><br>Here&rsquo;s your sleep profile:' },
+      {
+        dash: [
+          ['Style', q.style],
+          ['Priority', q.priority]
+        ]
+      },
+      {
+        html: '<b>Maren</b> will build a personalized sleep plan around your style and priority, and the front desk will confirm the details and exact quote on the call &mdash; straight to your phone. ' +
+          'That&rsquo;s the whole point &mdash; <b>every inquiry becomes a booked stay</b>, not a guest lost to the hotel down the street. Anything else I can help with?',
+        chips: defaultChips()
+      }
+    ]);
+  }
+
   /* ---------- main router ---------- */
   function route(text) {
     var t = text.toLowerCase().trim();
@@ -1407,11 +1489,34 @@
     if (S.mode === 'honeymoonquiz') return honeymoonQuizStep(text);
     if (S.mode === 'staycationquiz') return staycationQuizStep(text);
     if (S.mode === 'workcationquiz') return workcationQuizStep(text);
+    if (S.mode === 'sleepquiz') return sleepQuizStep(text);
     if (S.mode === 'review' && S.step === 1) return reviewStep(text);
 
     if (has(t, 'book', 'reserv', 'schedul', 'room for', 'availab', 'stay tonight')) return startBooking();
     if (has(t, 'after hour', 'after-hour', 'closed', 'late night', 'midnight', '11:42')) return startAfterHours();
     if (has(t, 'review', 'rate', 'stars', 'feedback')) return startReview();
+    /* 60-sec sleep quiz FIRST, before workcation/staycation/honeymoon/pet/business/weekend/loyalty/spa/prep/event/room:
+       'sleep quiz' contains 'quiz', so the room-quiz word-start 'quiz' match
+       below would hijack it if checked first (the 2026-10-20 'buy' bug class).
+       ROUTER AUDIT (2026-12-23, verified by reading route() + grep): candidates
+       were 'sleep quiz', 'solo quiz', 'wedding quiz', 'retreat quiz',
+       'accessibility quiz', 'nomad quiz', 'sunrise quiz' and 'airport quiz' —
+       'sleep' is cleanest: zero hits in widget.js before this port
+       (grep-verified; index.html hero already says 'Sleep steps from the River
+       Walk', so brand-fit is claimed, not invented), no Q1 chip in any of the
+       11 existing quizzes, no booking reason; 'solo'/'wedding'/'retreat'
+       already appear as quiz chips/page copy and blur into business/event/spa,
+       'accessibility'/'nomad' narrower/lower-intent, 'sunrise'/'airport'
+       zero-hit but imply unclaimed views/shuttle service. No earlier router
+       branch matches 'sleep quiz': booking keywords are 'book', 'reserv',
+       'schedul', 'room for', 'availab', 'stay tonight'; after-hours keywords
+       ('after hour', 'after-hour', 'closed', 'late night', 'midnight',
+       '11:42') and review keywords ('review', 'rate', 'stars', 'feedback') —
+       none match. Bare 'sleep' reaches the graceful fallback: no info branch
+       matches it (rooms, amenities, policies, hours, human — none match).
+       Bare 'quiz' still starts the room quiz, and all 11 prior quizzes still
+       start theirs. */
+    if (has(t, 'sleep quiz')) return startSleepQuiz();
     /* 60-sec staycation quiz FIRST, before honeymoon/pet/business/weekend/loyalty/spa/prep/event/room:
        'staycation quiz' contains 'quiz', so the room-quiz word-start 'quiz' match
        below would hijack it if checked first (the 2026-10-20 'buy' bug class).
